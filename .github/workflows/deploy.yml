@@ -38,4 +38,4 @@ jobs:
             sudo chown -R www-data:www-data /var/www/html/uploads &&
             sudo chmod -R 775 /var/www/html/uploads
           "
-          ssh ${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }} "sudo mysql" < database/setup_database.sql
+          ssh ${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }} "sudo mysql" < setup_database.sql
