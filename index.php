@@ -5,7 +5,6 @@ try {
     $pdo = new PDO("mysql:host=$host;dbname=$db_name;charset=utf8mb4", $db_user, $db_pass);
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 } catch (PDOException $e) {
-    echo("เชื่อมต่อไม่สำเร็จ");
     die("เชื่อมต่อฐานข้อมูลไม่สำเร็จ: " . $e->getMessage());
 }
 
