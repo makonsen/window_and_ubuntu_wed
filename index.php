@@ -1,6 +1,8 @@
 <?php
-// ตั้งค่าการเชื่อมต่อฐานข้อมูล
-require_once __DIR__ . '/config.php'
+$host    = 'localhost';
+$db_name = 'mydb';
+$db_user = 'webuser';
+$db_pass = 'Pass1234!';
 
 try {
     $pdo = new PDO("mysql:host=$host;dbname=$db_name;charset=utf8mb4", $db_user, $db_pass);
