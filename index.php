@@ -1,54 +1,64 @@
 <?php
-// ตั้งค่าเขตเวลาเป็นประเทศไทย
+// เริ่มต้น Session เพื่อเก็บข้อความแจ้งเตือนแบบแสดงครั้งเดียว (Flash Message)
+session_start();
 date_default_timezone_set('Asia/Bangkok');
 
-// ตั้งค่าการเชื่อมต่อฐานข้อมูล MySQL (ตรงกับที่สร้างไว้บน EC2 และ Windows)
+// ตั้งค่าการเชื่อมต่อฐานข้อมูล MySQL
 $host = 'localhost';
 $dbname = 'mydb';
 $user = 'webuser';
 $pass = 'Pass1234!';
 
-$statusMsg = '';
-$statusType = 'success';
 $records = [];
 
 try {
     $pdo = new PDO("mysql:host=$host;dbname=$dbname;charset=utf8mb4", $user, $pass);
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
-    // 1. บันทึกข้อมูลใหม่เมื่อกดส่งฟอร์ม
-    if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'add') {
+    // 1. บันทึกข้อมูลใหม่เมื่อกดส่งฟอร์ม (POST)
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'add') {
         $username = trim($_POST['username'] ?? '');
         if ($username !== '') {
             $stmt = $pdo->prepare("INSERT INTO messages (username) VALUES (:username)");
             $stmt->execute([':username' => $username]);
-            $statusMsg = "✅ บันทึกชื่อคุณ " . htmlspecialchars($username) . " ลง MySQL สำเร็จ!";
-            $statusType = 'success';
+            $_SESSION['flash_msg'] = "✅ บันทึกชื่อคุณ " . htmlspecialchars($username) . " ลง MySQL สำเร็จ!";
+            $_SESSION['flash_type'] = 'success';
         } else {
-            $statusMsg = "⚠️ กรุณากรอกชื่อก่อนกดบันทึก";
-            $statusType = 'error';
+            $_SESSION['flash_msg'] = "⚠️ กรุณากรอกชื่อก่อนกดบันทึก";
+            $_SESSION['flash_type'] = 'error';
         }
+        // Redirect กลับมาหน้าเดิมแบบ GET เพื่อล้างค่า POST (กันกดรีเฟรชแล้วข้อมูลซ้ำ)
+        header("Location: " . $_SERVER['PHP_SELF']);
+        exit;
     }
 
-    // 2. ลบข้อมูลเมื่อกดปุ่มลบ
-    if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'delete') {
+    // 2. ลบข้อมูลเมื่อกดปุ่มลบ (POST)
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delete') {
         $id = (int)($_POST['id'] ?? 0);
         if ($id > 0) {
             $stmt = $pdo->prepare("DELETE FROM messages WHERE id = :id");
             $stmt->execute([':id' => $id]);
-            $statusMsg = "🗑️ ลบรายการเรียบร้อยแล้ว";
-            $statusType = 'success';
+            $_SESSION['flash_msg'] = "🗑️ ลบรายการเรียบร้อยแล้ว";
+            $_SESSION['flash_type'] = 'success';
         }
+        // Redirect กลับมาหน้าเดิมแบบ GET
+        header("Location: " . $_SERVER['PHP_SELF']);
+        exit;
     }
 
-    // 3. ดึงข้อมูล 10 รายการล่าสุดจากตาราง messages
+    // 3. ดึงข้อมูล 10 รายการล่าสุดจากตาราง messages (GET)
     $stmt = $pdo->query("SELECT id, username, created_at FROM messages ORDER BY id DESC LIMIT 10");
     $records = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 } catch (PDOException $e) {
-    $statusMsg = "❌ เชื่อมต่อฐานข้อมูลไม่สำเร็จ: " . htmlspecialchars($e->getMessage());
-    $statusType = 'error';
+    $_SESSION['flash_msg'] = "❌ เชื่อมต่อฐานข้อมูลไม่สำเร็จ: " . htmlspecialchars($e->getMessage());
+    $_SESSION['flash_type'] = 'error';
 }
+
+// ดึงข้อความแจ้งเตือนจาก Session มาแสดง แล้วลบทิ้งทันทีเพื่อไม่ให้ค้างตอนรีเฟรช
+$statusMsg = $_SESSION['flash_msg'] ?? '';
+$statusType = $_SESSION['flash_type'] ?? 'success';
+unset($_SESSION['flash_msg'], $_SESSION['flash_type']);
 ?>
 <!DOCTYPE html>
 <html lang="th">
@@ -139,7 +149,7 @@ try {
         <form method="POST" action="">
             <input type="hidden" name="action" value="add">
             <label for="username">พิมพ์ชื่อหรือข้อความเพื่อบันทึกลง MySQL:</label>
-            <input type="text" id="username" name="username" placeholder="เช่น ทดสอบระบบจาก iPad" required>
+            <input type="text" id="username" name="username" placeholder="เช่น ทดสอบระบบกันรีเฟรชซ้ำ" required>
             <button type="submit" class="btn-submit">บันทึกลงฐานข้อมูล</button>
         </form>
 
