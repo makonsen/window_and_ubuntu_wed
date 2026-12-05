@@ -1,9 +1,11 @@
 <?php
-// ตั้งค่าการเชื่อมต่อฐานข้อมูล (ให้ตรงกับ index.php)
+session_start();
+
+// ตั้งค่าการเชื่อมต่อฐานข้อมูล
 $host = 'localhost';
 $db_name = 'mydb';
-$db_user = 'webuser';
-$db_pass = 'Pass1234!'; // ใส่รหัสผ่าน MySQL ของคุณ
+$db_user = 'root';
+$db_pass = ''; // <-- ใส่รหัสผ่าน MySQL ของคุณ
 
 try {
     $pdo = new PDO("mysql:host=$host;dbname=$db_name;charset=utf8mb4", $db_user, $db_pass);
@@ -12,44 +14,54 @@ try {
     die("เชื่อมต่อฐานข้อมูลไม่สำเร็จ: " . $e->getMessage());
 }
 
-$message = '';
-$error = '';
-
-// สร้างโฟลเดอร์ uploads หากยังไม่มี
 $upload_dir = 'uploads/';
 if (!is_dir($upload_dir)) {
     mkdir($upload_dir, 0775, true);
 }
 
-// จัดการการเพิ่มไพ่ใหม่
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_card'])) {
-    $card_name = trim($_POST['card_name'] ?? '');
+// จัดการการเพิ่มไพ่ใหม่ (ใช้ระบบ Post-Redirect-Get ป้องกันการส่งฟอร์มซ้ำเวลารีเฟรช)
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    // ตรวจสอบกรณีไฟล์ใหญ่เกิน post_max_size ของ PHP
+    if (empty($_POST) && empty($_FILES) && isset($_SERVER['CONTENT_LENGTH']) && $_SERVER['CONTENT_LENGTH'] > 0) {
+        $_SESSION['error'] = 'ไฟล์รูปภาพมีขนาดใหญ่เกินกำหนดของเซิร์ฟเวอร์ (เกิน post_max_size)';
+    } elseif (isset($_POST['add_card'])) {
+        $card_name = trim($_POST['card_name'] ?? '');
 
-    if ($card_name === '') {
-        $error = 'กรุณากรอกชื่อไพ่';
-    } elseif (!isset($_FILES['card_image']) || $_FILES['card_image']['error'] !== UPLOAD_ERR_OK) {
-        $error = 'กรุณาเลือกรูปภาพไพ่';
-    } else {
-        $file_tmp = $_FILES['card_image']['tmp_name'];
-        $file_name = basename($_FILES['card_image']['name']);
-        $ext = strtolower(pathinfo($file_name, PATHINFO_EXTENSION));
-        $allowed = ['jpg', 'jpeg', 'png', 'webp', 'gif'];
-
-        if (!in_array($ext, $allowed)) {
-            $error = 'รองรับเฉพาะไฟล์รูปภาพ (JPG, PNG, WEBP, GIF)';
-        } else {
-            $new_filename = uniqid('card_', true) . '.' . $ext;
-            $destination = $upload_dir . $new_filename;
-
-            if (move_uploaded_file($file_tmp, $destination)) {
-                $stmt = $pdo->prepare("INSERT INTO tarot_cards (card_name, image_path) VALUES (?, ?)");
-                $stmt->execute([$card_name, $destination]);
-                $message = "เพิ่มไพ่ \"$card_name\" เรียบร้อยแล้ว!";
+        if ($card_name === '') {
+            $_SESSION['error'] = 'กรุณากรอกชื่อไพ่';
+        } elseif (!isset($_FILES['card_image']) || $_FILES['card_image']['error'] !== UPLOAD_ERR_OK) {
+            $err_code = $_FILES['card_image']['error'] ?? -1;
+            if ($err_code === UPLOAD_ERR_INI_SIZE || $err_code === UPLOAD_ERR_FORM_SIZE) {
+                $_SESSION['error'] = 'ไฟล์รูปภาพใหญ่เกินขนาดที่ PHP กำหนด (upload_max_filesize)';
             } else {
-                $error = 'อัปโหลดไฟล์ไม่สำเร็จ กรุณาตรวจสอบสิทธิ์โฟลเดอร์ uploads (chmod 775)';
+                $_SESSION['error'] = 'กรุณาเลือกรูปภาพไพ่ (Error Code: ' . $err_code . ')';
+            }
+        } else {
+            $file_tmp = $_FILES['card_image']['tmp_name'];
+            $file_name = basename($_FILES['card_image']['name']);
+            $ext = strtolower(pathinfo($file_name, PATHINFO_EXTENSION));
+            $allowed = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'heic'];
+
+            if (!in_array($ext, $allowed)) {
+                $_SESSION['error'] = 'รองรับเฉพาะไฟล์รูปภาพ (JPG, PNG, WEBP, GIF, HEIC)';
+            } else {
+                $new_filename = uniqid('card_', true) . '.' . $ext;
+                $destination = $upload_dir . $new_filename;
+
+                if (move_uploaded_file($file_tmp, $destination)) {
+                    $stmt = $pdo->prepare("INSERT INTO tarot_cards (card_name, image_path) VALUES (?, ?)");
+                    $stmt->execute([$card_name, $destination]);
+                    $_SESSION['message'] = "เพิ่มไพ่ \"$card_name\" เรียบร้อยแล้ว!";
+                } else {
+                    $_SESSION['error'] = 'บันทึกไฟล์ลงโฟลเดอร์ uploads ไม่สำเร็จ (ตรวจสอบสิทธิ์โฟลเดอร์)';
+                }
             }
         }
     }
+
+    // Redirect กลับมาหน้าเดิมแบบ GET ทันที เวลารีเฟรชจะไม่ส่งฟอร์มซ้ำ
+    header("Location: admin.php");
+    exit;
 }
 
 // จัดการการลบไพ่
@@ -65,12 +77,16 @@ if (isset($_GET['delete'])) {
         }
         $del = $pdo->prepare("DELETE FROM tarot_cards WHERE id = ?");
         $del->execute([$id]);
-        header("Location: admin.php");
-        exit;
+        $_SESSION['message'] = 'ลบไพ่เรียบร้อยแล้ว';
     }
+    header("Location: admin.php");
+    exit;
 }
 
-// ดึงรายการไพ่ทั้งหมด
+$message = $_SESSION['message'] ?? '';
+$error = $_SESSION['error'] ?? '';
+unset($_SESSION['message'], $_SESSION['error']);
+
 $cards = $pdo->query("SELECT * FROM tarot_cards ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
 ?>
 <!DOCTYPE html>
@@ -81,170 +97,31 @@ $cards = $pdo->query("SELECT * FROM tarot_cards ORDER BY id DESC")->fetchAll(PDO
     <title>จัดการสำรับไพ่ - เพิ่มไพ่ใหม่</title>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600&display=swap');
-
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-            font-family: 'Prompt', sans-serif;
-        }
-
-        body {
-            background-color: #F7F5F0;
-            color: #1C1C1E;
-            padding: 24px 16px;
-            display: flex;
-            justify-content: center;
-        }
-
-        .container {
-            width: 100%;
-            max-width: 480px;
-        }
-
-        .top-bar {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 24px;
-        }
-
-        h1 {
-            font-size: 22px;
-            font-weight: 600;
-        }
-
-        .back-btn {
-            text-decoration: none;
-            color: #1C1C1E;
-            background: #EAE6DF;
-            padding: 8px 16px;
-            border-radius: 20px;
-            font-size: 13px;
-            font-weight: 500;
-        }
-
-        .card-form {
-            background: #FFFFFF;
-            padding: 24px;
-            border-radius: 20px;
-            box-shadow: 0 10px 25px rgba(0,0,0,0.05);
-            margin-bottom: 28px;
-        }
-
-        .form-group {
-            margin-bottom: 18px;
-        }
-
-        label {
-            display: block;
-            font-size: 14px;
-            font-weight: 500;
-            margin-bottom: 8px;
-            color: #3A3A3C;
-        }
-
-        input[type="text"],
-        input[type="file"] {
-            width: 100%;
-            padding: 12px 14px;
-            border: 1px solid #D1CEC7;
-            border-radius: 12px;
-            font-size: 15px;
-            background: #FAFAFA;
-        }
-
-        input[type="text"]:focus {
-            outline: none;
-            border-color: #1C1C1E;
-            background: #FFF;
-        }
-
-        .preview-box {
-            margin-top: 12px;
-            text-align: center;
-            display: none;
-        }
-
-        .preview-box img {
-            width: 120px;
-            height: 180px;
-            object-fit: cover;
-            border-radius: 10px;
-            box-shadow: 0 6px 15px rgba(0,0,0,0.1);
-        }
-
-        .btn-submit {
-            width: 100%;
-            background: #1C1C1E;
-            color: #FFF;
-            border: none;
-            padding: 15px;
-            border-radius: 30px;
-            font-size: 15px;
-            font-weight: 500;
-            cursor: pointer;
-        }
-
-        .alert {
-            padding: 12px 16px;
-            border-radius: 12px;
-            margin-bottom: 16px;
-            font-size: 14px;
-        }
-
-        .alert-success {
-            background: #E3F5EA;
-            color: #1B7A43;
-        }
-
-        .alert-error {
-            background: #FDE8E8;
-            color: #C81E1E;
-        }
-
-        .list-title {
-            font-size: 16px;
-            font-weight: 600;
-            margin-bottom: 12px;
-        }
-
-        .card-list-item {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            background: #FFFFFF;
-            padding: 12px;
-            border-radius: 14px;
-            margin-bottom: 10px;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.03);
-        }
-
-        .card-info {
-            display: flex;
-            align-items: center;
-            gap: 14px;
-        }
-
-        .card-info img {
-            width: 48px;
-            height: 72px;
-            object-fit: cover;
-            border-radius: 8px;
-        }
-
-        .delete-btn {
-            color: #FF3B30;
-            text-decoration: none;
-            font-size: 13px;
-            padding: 6px 12px;
-            border-radius: 8px;
-            background: #FFF0F0;
-        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Prompt', sans-serif; }
+        body { background-color: #F7F5F0; color: #1C1C1E; padding: 24px 16px; display: flex; justify-content: center; }
+        .container { width: 100%; max-width: 480px; }
+        .top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
+        h1 { font-size: 22px; font-weight: 600; }
+        .back-btn { text-decoration: none; color: #1C1C1E; background: #EAE6DF; padding: 8px 16px; border-radius: 20px; font-size: 13px; font-weight: 500; }
+        .card-form { background: #FFFFFF; padding: 24px; border-radius: 20px; box-shadow: 0 10px 25px rgba(0,0,0,0.05); margin-bottom: 28px; }
+        .form-group { margin-bottom: 18px; }
+        label { display: block; font-size: 14px; font-weight: 500; margin-bottom: 8px; color: #3A3A3C; }
+        input[type="text"], input[type="file"] { width: 100%; padding: 12px 14px; border: 1px solid #D1CEC7; border-radius: 12px; font-size: 15px; background: #FAFAFA; }
+        input[type="text"]:focus { outline: none; border-color: #1C1C1E; background: #FFF; }
+        .preview-box { margin-top: 12px; text-align: center; display: none; }
+        .preview-box img { width: 120px; height: 180px; object-fit: cover; border-radius: 10px; box-shadow: 0 6px 15px rgba(0,0,0,0.1); }
+        .btn-submit { width: 100%; background: #1C1C1E; color: #FFF; border: none; padding: 15px; border-radius: 30px; font-size: 15px; font-weight: 500; cursor: pointer; }
+        .alert { padding: 12px 16px; border-radius: 12px; margin-bottom: 16px; font-size: 14px; }
+        .alert-success { background: #E3F5EA; color: #1B7A43; }
+        .alert-error { background: #FDE8E8; color: #C81E1E; }
+        .list-title { font-size: 16px; font-weight: 600; margin-bottom: 12px; }
+        .card-list-item { display: flex; align-items: center; justify-content: space-between; background: #FFFFFF; padding: 12px; border-radius: 14px; margin-bottom: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.03); }
+        .card-info { display: flex; align-items: center; gap: 14px; }
+        .card-info img { width: 48px; height: 72px; object-fit: cover; border-radius: 8px; }
+        .delete-btn { color: #FF3B30; text-decoration: none; font-size: 13px; padding: 6px 12px; border-radius: 8px; background: #FFF0F0; }
     </style>
 </head>
 <body>
-
     <div class="container">
         <div class="top-bar">
             <h1>เพิ่มไพ่ใหม่</h1>
