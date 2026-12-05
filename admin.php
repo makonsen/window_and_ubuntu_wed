@@ -4,8 +4,8 @@ session_start();
 // ตั้งค่าการเชื่อมต่อฐานข้อมูล
 $host = 'localhost';
 $db_name = 'mydb';
-$db_user = 'root';
-$db_pass = ''; // <-- ใส่รหัสผ่าน MySQL ของคุณ
+$db_user = 'webuser';
+$db_pass = 'Pass1234!'; // <-- ใส่รหัสผ่าน MySQL ของคุณ
 
 try {
     $pdo = new PDO("mysql:host=$host;dbname=$db_name;charset=utf8mb4", $db_user, $db_pass);
