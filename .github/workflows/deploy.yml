@@ -1,4 +1,4 @@
-name: Deploy Tarot Web to Ubuntu EC2
+name: Deploy Tarot Web to Ubuntu and Windows EC2
 
 on:
   push:
@@ -6,7 +6,8 @@ on:
       - main
 
 jobs:
-  deploy:
+  deploy-ubuntu:
+    name: Deploy to Ubuntu EC2
     runs-on: ubuntu-latest
 
     steps:
@@ -20,13 +21,14 @@ jobs:
           chmod 600 ~/.ssh/id_rsa
           ssh-keyscan -H ${{ secrets.EC2_HOST }} >> ~/.ssh/known_hosts
 
-      - name: Sync Web Files to Ubuntu (Preserve uploads/)
+      - name: Sync Web Files to Ubuntu (Preserve uploads/ and config.php)
         run: |
           rsync -avz --delete \
             --exclude='.git' \
             --exclude='.github' \
             --exclude='database' \
             --exclude='uploads' \
+            --exclude='config.php' \
             ./ ${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }}:/var/www/html/
 
       - name: Setup Permissions & Run Database Migration
@@ -39,3 +41,37 @@ jobs:
             sudo chmod -R 775 /var/www/html/uploads
           "
           ssh ${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }} "sudo mysql" < setup_database.sql
+
+  deploy-windows:
+    name: Deploy to Windows Server EC2
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Windows SSH Key
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.WIN_SSH_KEY }}" > ~/.ssh/win_key.pem
+          chmod 600 ~/.ssh/win_key.pem
+          ssh-keyscan -H ${{ secrets.WIN_HOST }} >> ~/.ssh/known_hosts
+
+      - name: Prepare & Sync Web Files to Windows (Preserve uploads/ and config.php)
+        run: |
+          mkdir -p deploy_win
+          rsync -av \
+            --exclude='.git' \
+            --exclude='.github' \
+            --exclude='database' \
+            --exclude='uploads' \
+            --exclude='config.php' \
+            --exclude='*.sql' \
+            --exclude='README.md' \
+            ./ deploy_win/
+          scp -i ~/.ssh/win_key.pem -r deploy_win/* ${{ secrets.WIN_USER }}@${{ secrets.WIN_HOST }}:C:/nginx/html/
+
+      - name: Run Database Migration on Windows
+        run: |
+          scp -i ~/.ssh/win_key.pem setup_database.sql ${{ secrets.WIN_USER }}@${{ secrets.WIN_HOST }}:C:/Windows/Temp/setup_database.sql
+          ssh -i ~/.ssh/win_key.pem ${{ secrets.WIN_USER }}@${{ secrets.WIN_HOST }} "\$env:MYSQL_PWD='${{ secrets.WIN_MYSQL_PASS }}'; Get-Content C:\Windows\Temp\setup_database.sql -Raw | C:\mysql\bin\mysql.exe -u root; Remove-Item C:\Windows\Temp\setup_database.sql -Force"
