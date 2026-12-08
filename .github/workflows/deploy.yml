@@ -53,9 +53,27 @@ jobs:
       - name: Setup Windows SSH Key
         run: |
           mkdir -p ~/.ssh
-          echo "${{ secrets.WIN_SSH_KEY }}" > ~/.ssh/win_key.pem
+
+          if [ -z "${{ secrets.WIN_SSH_KEY }}" ]; then
+            echo "Error: Secret WIN_SSH_KEY is empty"
+            exit 1
+          fi
+
+          printf '%s\n' "${{ secrets.WIN_SSH_KEY }}" | tr -d '\r' > ~/.ssh/win_key.pem
           chmod 600 ~/.ssh/win_key.pem
-          ssh-keyscan -H ${{ secrets.WIN_HOST }} >> ~/.ssh/known_hosts
+          ssh-keygen -y -f ~/.ssh/win_key.pem > /dev/null
+
+          if [ -z "${{ secrets.WIN_HOST }}" ]; then
+            echo "Error: Secret WIN_HOST is empty"
+            exit 1
+          fi
+
+          SCAN_OUT=$(ssh-keyscan -T 10 -H "${{ secrets.WIN_HOST }}")
+          if [ -z "$SCAN_OUT" ]; then
+            echo "Error: Cannot reach port 22 on Windows host (check WIN_HOST IP, AWS Security Group port 22, or Windows sshd service)"
+            exit 1
+          fi
+          echo "$SCAN_OUT" >> ~/.ssh/known_hosts
 
       - name: Prepare & Sync Web Files to Windows (Preserve uploads/ and config.php)
         run: |
