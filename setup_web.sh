@@ -1,33 +1,58 @@
 #!/bin/bash
 set -e
 
-DB_HOST=${1:-127.0.0.1}
-DB_PASS=${2:-Pass1234!}
+if [ -z "$1" ]; then
+    echo "วิธีใช้งาน: sudo ./setup_web.sh <IP_DATABASE>"
+    echo "ตัวอย่าง: sudo ./setup_web.sh 192.168.1.65"
+    exit 1
+fi
+
+DB_IP=$1
 REPO_URL="https://github.com/makonsen/window_and_ubuntu_wed.git"
-CURRENT_USER=${SUDO_USER:-$USER}
 
-echo "=== 1. ติดตั้ง Nginx, PHP 8.5 และ Git ==="
+echo "=== 1. อัปเดตระบบและติดตั้ง Nginx + PHP 8.5 + NFS Client ==="
+sudo rm -f /etc/apt/sources.list.d/cdrom.sources
 sudo apt update
-sudo apt install -y nginx php8.5-fpm php8.5-mysql git
+sudo apt install -y nginx php8.5-fpm php8.5-mysql php8.5-gd php8.5-mbstring git nfs-common ufw
 
-echo "=== 2. ตั้งค่าขนาดไฟล์อัปโหลดสูงสุด 50MB (Nginx & PHP) ==="
-sudo sed -i '/http {/a\    client_max_body_size 55M;' /etc/nginx/nginx.conf
-for dir in /etc/php/*/fpm/conf.d/; do
-    echo "upload_max_filesize = 50M" | sudo tee "${dir}99-upload.ini" > /dev/null
-    echo "post_max_size = 55M" | sudo tee -a "${dir}99-upload.ini" > /dev/null
-done
+echo "=== 2. ปรับขนาดอัปโหลดไฟล์เป็น 50MB ==="
+sudo sed -i 's/upload_max_filesize = .*/upload_max_filesize = 50M/' /etc/php/8.5/fpm/php.ini
+sudo sed -i 's/post_max_size = .*/post_max_size = 50M/' /etc/php/8.5/fpm/php.ini
+sudo sed -i '/http {/a \    client_max_body_size 50M;' /etc/nginx/nginx.conf
 
-echo "=== 3. ตั้งค่า Nginx เชื่อมต่อ PHP 8.5 และป้องกันการรันสคริปต์ใน uploads/ ==="
+echo "=== 3. ดึงโค้ดเว็บแอปพลิเคชันจากสาขา main ==="
+sudo rm -rf /var/www/html/*
+sudo git clone -b main "$REPO_URL" /var/www/html
+
+echo "=== 4. ตั้งค่า config.php เชื่อมต่อ Database ($DB_IP) ==="
+sudo tee /var/www/html/config.php > /dev/null << EOF
+<?php
+\$host    = '$DB_IP';
+\$db_name = 'mydb';
+\$db_user = 'webuser';
+\$db_pass = 'Pass1234!';
+EOF
+
+sudo chown -R www-data:www-data /var/www/html
+sudo chmod 640 /var/www/html/config.php
+
+echo "=== 5. เชื่อมต่อ NFS Shared Storage (/var/www/html/uploads) ==="
+sudo mkdir -p /var/www/html/uploads
+if ! grep -q "/var/www/html/uploads" /etc/fstab; then
+    echo "$DB_IP:/srv/tarot_uploads /var/www/html/uploads nfs defaults,_netdev 0 0" | sudo tee -a /etc/fstab
+fi
+sudo systemctl daemon-reload
+sudo mount -a
+
+echo "=== 6. ตั้งค่า Nginx Server Block สำหรับ PHP 8.5 ==="
 sudo tee /etc/nginx/sites-available/default > /dev/null << 'EOF'
 server {
     listen 80 default_server;
-    root /var/www/html;
-    index index.php index.html;
-    server_name _;
+    listen [::]:80 default_server;
 
-    location ^~ /uploads/ {
-        location ~ \.php$ { deny all; }
-    }
+    root /var/www/html;
+    index index.php index.html index.htm;
+    server_name _;
 
     location / {
         try_files $uri $uri/ =404;
@@ -37,38 +62,20 @@ server {
         include snippets/fastcgi-php.conf;
         fastcgi_pass unix:/run/php/php8.5-fpm.sock;
     }
+
+    location ~ /\.ht {
+        deny all;
+    }
 }
 EOF
 
-echo "=== 4. ดึงโค้ดหน้าเว็บจาก Branch main มาติดตั้ง ==="
-rm -rf /tmp/web_app
-git clone -b main "$REPO_URL" /tmp/web_app
-sudo rm -f /var/www/html/index.nginx-debian.html
-sudo cp -f /tmp/web_app/index.php /tmp/web_app/admin.php /var/www/html/
-sudo mkdir -p /var/www/html/uploads
-rm -rf /tmp/web_app
-
-echo "=== 5. สร้างไฟล์ config.php เชื่อมต่อ Database Server ==="
-sudo tee /var/www/html/config.php > /dev/null << EOF
-<?php
-\$host    = '${DB_HOST}';
-\$db_name = 'mydb';
-\$db_user = 'webuser';
-\$db_pass = '${DB_PASS}';
-EOF
-
-echo "=== 6. กำหนดสิทธิ์ไฟล์และโฟลเดอร์ (chmod 640 / 775) ==="
-sudo chown -R "${CURRENT_USER}":www-data /var/www/html
-sudo find /var/www/html -type d -exec chmod 755 {} \;
-sudo find /var/www/html -type f -exec chmod 644 {} \;
-sudo chown "${CURRENT_USER}":www-data /var/www/html/config.php
-sudo chmod 640 /var/www/html/config.php
-sudo chown -R www-data:www-data /var/www/html/uploads
-sudo chmod 775 /var/www/html/uploads
-
-echo "=== 7. รีสตาร์ทบริการทั้งหมด ==="
 sudo nginx -t
-sudo systemctl restart php8.5-fpm
-sudo systemctl enable --now nginx && sudo systemctl restart nginx
+sudo systemctl enable --now php8.5-fpm nginx
+sudo systemctl restart php8.5-fpm nginx
 
-echo "=== ติดตั้ง Web/Backend Server เสร็จสมบูรณ์! ==="
+echo "=== 7. ตั้งค่า Firewall ==="
+sudo ufw allow OpenSSH
+sudo ufw allow 'Nginx Full'
+sudo ufw --force enable
+
+echo "=== ติดตั้ง Web Server เสร็จสมบูรณ์! ==="

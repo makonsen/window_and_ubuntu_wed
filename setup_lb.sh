@@ -2,42 +2,56 @@
 set -e
 
 if [ "$#" -lt 1 ]; then
-    echo "วิธีใช้งาน: ./setup_lb.sh <IP_WEB1> <IP_WEB2> ..."
+    echo "วิธีใช้งาน: sudo ./setup_lb.sh <IP_WEB1> <IP_WEB2> ..."
+    echo "ตัวอย่าง: sudo ./setup_lb.sh 192.168.1.58 192.168.1.59"
     exit 1
 fi
 
-echo "=== 1. ติดตั้ง Nginx 1.24.0 ==="
+echo "=== 1. อัปเดตระบบและติดตั้ง Nginx ==="
+sudo rm -f /etc/apt/sources.list.d/cdrom.sources
 sudo apt update
-sudo apt install -y nginx
+sudo apt install -y nginx ufw
 
-echo "=== 2. สร้างรายการเครื่อง Backend Pool ==="
+echo "=== 2. สร้างรายการ Upstream Servers ==="
 UPSTREAM_SERVERS=""
 for IP in "$@"; do
-    UPSTREAM_SERVERS="${UPSTREAM_SERVERS}    server ${IP}:80;\n"
+    UPSTREAM_SERVERS+="    server $IP max_fails=2 fail_timeout=5s;\n"
 done
 
-echo "=== 3. ตั้งค่า Nginx Load Balancer (Reverse Proxy) ==="
 sudo tee /etc/nginx/sites-available/default > /dev/null << EOF
-upstream web_backend {
-$(echo -e "$UPSTREAM_SERVERS")}
+upstream tarot_backend {
+$(echo -e "$UPSTREAM_SERVERS")
+}
 
 server {
     listen 80 default_server;
+    listen [::]:80 default_server;
     server_name _;
-    client_max_body_size 55M;
+
+    client_max_body_size 50M;
 
     location / {
-        proxy_pass http://web_backend;
+        proxy_pass http://tarot_backend;
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto \$scheme;
+
+        proxy_connect_timeout 3s;
+        proxy_next_upstream error timeout http_500 http_502 http_503 http_504;
     }
 }
 EOF
 
-echo "=== 4. ตรวจสอบและรีสตาร์ท Nginx ==="
+echo "=== 3. ตรวจสอบและสั่งเปิดบริการ Nginx ==="
 sudo nginx -t
-sudo systemctl reload nginx
+sudo systemctl enable --now nginx
+sudo systemctl restart nginx
+
+echo "=== 4. ตั้งค่า Firewall ==="
+sudo ufw allow OpenSSH
+sudo ufw allow 'Nginx Full'
+sudo ufw --force enable
 
 echo "=== ติดตั้ง Load Balancer เสร็จสมบูรณ์! ==="
+ip -4 addr show | grep "inet " | grep -v "127.0.0.1"
