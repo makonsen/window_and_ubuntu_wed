@@ -69,6 +69,6 @@ sudo chmod 775 /var/www/html/uploads
 echo "=== 7. รีสตาร์ทบริการทั้งหมด ==="
 sudo nginx -t
 sudo systemctl restart php8.5-fpm
-sudo systemctl reload nginx
+sudo systemctl enable --now nginx && sudo systemctl restart nginx
 
 echo "=== ติดตั้ง Web/Backend Server เสร็จสมบูรณ์! ==="
