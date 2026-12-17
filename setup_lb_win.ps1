@@ -1,27 +1,24 @@
-# ===== แก้ไข Private IP ของ web1 และ web2 ตรงนี้ =====
 $WEB1_IP = "172.31.37.33"
-$WEB2_IP = "172.31.36.35"   # <--- เปลี่ยนเป็น Private IP จริงของ web2
-# ====================================================
+$WEB2_IP = "172.31.xx.xx"
 
 $ErrorActionPreference = "Stop"
 
-Write-Host "=== 1. ดาวน์โหลดและติดตั้ง Nginx for Windows ===" -ForegroundColor Cyan
+Write-Host "=== 1. Download and install Nginx ===" -ForegroundColor Cyan
 $nginxVersion = "1.26.2"
 $zipUrl  = "https://nginx.org/download/nginx-$nginxVersion.zip"
 $zipPath = "$env:TEMP\nginx.zip"
-$extractPath = "C:\"
 
 if (Test-Path "C:\nginx") {
-    Write-Host "พบโฟลเดอร์ C:\nginx อยู่แล้ว กำลังหยุด Nginx เก่า (ถ้ามี)..." -ForegroundColor Yellow
+    Write-Host "Stopping existing Nginx..." -ForegroundColor Yellow
     Stop-Process -Name "nginx" -Force -ErrorAction SilentlyContinue
 } else {
     Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath
-    Expand-Archive -Path $zipPath -DestinationPath $extractPath -Force
+    Expand-Archive -Path $zipPath -DestinationPath "C:\" -Force
     Rename-Item -Path "C:\nginx-$nginxVersion" -NewName "nginx"
     Remove-Item $zipPath -Force
 }
 
-Write-Host "=== 2. สร้างไฟล์ตั้งค่า C:\nginx\conf\nginx.conf ===" -ForegroundColor Cyan
+Write-Host "=== 2. Write nginx.conf ===" -ForegroundColor Cyan
 $nginxConf = @"
 worker_processes  1;
 
@@ -57,15 +54,14 @@ http {
 "@
 Set-Content -Path "C:\nginx\conf\nginx.conf" -Value $nginxConf -Encoding ASCII
 
-Write-Host "=== 3. เปิดพอร์ต 80 ใน Windows Defender Firewall ===" -ForegroundColor Cyan
+Write-Host "=== 3. Open Firewall Port 80 ===" -ForegroundColor Cyan
 if (-not (Get-NetFirewallRule -DisplayName "Allow Nginx HTTP 80" -ErrorAction SilentlyContinue)) {
     New-NetFirewallRule -DisplayName "Allow Nginx HTTP 80" -Direction Inbound -Protocol TCP -LocalPort 80 -Action Allow | Out-Null
 }
 
-Write-Host "=== 4. ตรวจสอบไฟล์ตั้งค่าและเริ่มทำงาน Nginx ===" -ForegroundColor Cyan
+Write-Host "=== 4. Test and Start Nginx ===" -ForegroundColor Cyan
 Set-Location "C:\nginx"
 .\nginx.exe -t
 Start-Process -FilePath "C:\nginx\nginx.exe" -WorkingDirectory "C:\nginx" -WindowStyle Hidden
 
-Write-Host "=== ติดตั้ง Windows Load Balancer เสร็จสมบูรณ์! ===" -ForegroundColor Green
-Write-Host "กำลังกระจายโหลดไปที่: $WEB1_IP และ $WEB2_IP" -ForegroundColor Green
+Write-Host "=== Done! Load balancing to $WEB1_IP and $WEB2_IP ===" -ForegroundColor Green
