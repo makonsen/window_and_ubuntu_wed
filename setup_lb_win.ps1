@@ -1,5 +1,5 @@
 $WEB1_IP = "172.31.37.33"
-$WEB2_IP = "172.31.xx.xx"
+$WEB2_IP = "172.31.36.35"
 
 $ErrorActionPreference = "Stop"
 
