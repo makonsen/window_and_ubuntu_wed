@@ -36,7 +36,7 @@ sudo chown -R www-data:www-data /srv/tarot_uploads
 sudo chmod -R 775 /srv/tarot_uploads
 
 if ! grep -q "/srv/tarot_uploads" /etc/exports; then
-    echo "/srv/tarot_uploads 192.168.1.0/24(rw,sync,no_subtree_check,no_root_squash)" | sudo tee -a /etc/exports
+    echo "/srv/tarot_uploads 172.31.0.0/16(rw,sync,no_subtree_check,no_root_squash)" | sudo tee -a /etc/exports
 fi
 sudo exportfs -ra
 sudo systemctl enable --now nfs-kernel-server
@@ -44,7 +44,7 @@ sudo systemctl enable --now nfs-kernel-server
 echo "=== 5. ตั้งค่า Firewall ==="
 sudo ufw allow OpenSSH
 sudo ufw allow 3306/tcp
-sudo ufw allow from 192.168.1.0/24 to any port nfs
+sudo ufw allow from 172.31.0.0/16 to any port nfs
 sudo ufw --force enable
 
 echo "=== ติดตั้ง Database + NFS เสร็จสมบูรณ์! ==="
